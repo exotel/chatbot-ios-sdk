@@ -24,5 +24,7 @@ public class Constants {
     public static var customerID = ""
     /// Keep chatbot/LiveChat sessions across app launches (SDK 7.0.x behaviour). Off by default.
     public static var persistSession = false
+    /// Set and cleared by the SDK (a saved LiveChat expired while the app was closed); apps should not change it.
+    /// Public only because SDK 7.0.x made it public.
     public static var isLiveChatExpiredOnResume = false
 }

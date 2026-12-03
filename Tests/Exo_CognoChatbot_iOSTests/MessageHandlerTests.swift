@@ -19,6 +19,7 @@ final class MessageHandlerTests: XCTestCase {
     }
 
     override func tearDown() {
+        Constants.chatbotSelectedLanguage = "en"
         Constants.persistSession = false
         SessionStore.defaults = .standard
         super.tearDown()
@@ -36,6 +37,22 @@ final class MessageHandlerTests: XCTestCase {
         sdk.handleMessage(name: "setChatbotUserId", body: "not a dictionary")
         sdk.handleMessage(name: "setChatbotUserId", body: ["mobile_user_id": 123])
         XCTAssertEqual(Constants.mobileUserID, "keep")
+    }
+
+    // A widget that sends a non-string value (null, a number) must not crash the app.
+    func testMalformedMessagesAreIgnored() {
+        Constants.mobileChatbotSessionID = "s0"
+        Constants.mobileLiveChatSessionID = "lc0"
+        Constants.chatbotSelectedLanguage = "ar"
+        let wrongTypes: [String: Any] = ["mobile_session_id": 1, "livechat_session_id": NSNull(),
+                                         "selected_language": 2, "message_to_be_spoken": 3]
+        for name in ["setChatbotSessionID", "setLiveChatSessionID", "setSelectedLanguage", "textToVoice"] {
+            sdk.handleMessage(name: name, body: "not a dictionary")
+            sdk.handleMessage(name: name, body: wrongTypes)
+        }
+        XCTAssertEqual(Constants.mobileChatbotSessionID, "s0")
+        XCTAssertEqual(Constants.mobileLiveChatSessionID, "lc0")
+        XCTAssertEqual(Constants.chatbotSelectedLanguage, "ar")
     }
 
     func testSetChatbotSessionIDNotPersistedWhenOff() {

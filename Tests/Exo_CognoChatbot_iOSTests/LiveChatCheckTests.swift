@@ -27,6 +27,18 @@ final class StubURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+/// Stands in for the app's screen: counts how often the SDK asks it to show the chatbot.
+final class PresentSpy: UIViewController {
+    var presented = 0
+    var onPresent: (() -> Void)?
+
+    override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool,
+                          completion: (() -> Void)? = nil) {
+        presented += 1
+        onPresent?()
+    }
+}
+
 final class LiveChatCheckTests: XCTestCase {
     private let suite = "LiveChatCheckTests"
     private var sdk: ChatbotSDK!
@@ -48,6 +60,7 @@ final class LiveChatCheckTests: XCTestCase {
 
     override func tearDown() {
         URLProtocol.unregisterClass(StubURLProtocol.self)
+        Constants.isTokenVerify = false
         Constants.persistSession = false
         SessionStore.defaults = .standard
         super.tearDown()
@@ -93,6 +106,42 @@ final class LiveChatCheckTests: XCTestCase {
         StubURLProtocol.status = nil
         check()
         XCTAssertEqual(Constants.mobileLiveChatSessionID, "lc1")
+    }
+
+    // The chatbot waits for this check before it shows, so a slow network must not hold it for a minute.
+    func testCheckGivesUpAfterTenSeconds() {
+        Constants.mobileLiveChatSessionID = "lc1"
+        StubURLProtocol.status = 200
+        check()
+        XCTAssertEqual(StubURLProtocol.requests.first?.timeoutInterval, 10)
+    }
+
+    // A second tap on "open chat" while the LiveChat check runs must not open a second chatbot.
+    func testSecondOpenWhileCheckRunsIsIgnored() {
+        Constants.isTokenVerify = true
+        Constants.mobileLiveChatSessionID = "lc1"
+        StubURLProtocol.status = 200
+        let screen = PresentSpy()
+        let shown = expectation(description: "chatbot shown")
+        shown.assertForOverFulfill = false
+        screen.onPresent = { shown.fulfill() }
+
+        sdk.dispWebView(viewController: screen)
+        sdk.dispWebView(viewController: screen)
+        wait(for: [shown], timeout: 5)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))   // room for a second, wrongly queued open
+
+        XCTAssertEqual(screen.presented, 1)
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    }
+
+    // Once an open has finished (e.g. the user minimized the chat), opening again must still work.
+    func testOpenWorksAgainAfterPreviousOpenFinished() {
+        Constants.isTokenVerify = true
+        let screen = PresentSpy()
+        sdk.dispWebView(viewController: screen)   // no LiveChat ID: shows straight away
+        sdk.dispWebView(viewController: screen)
+        XCTAssertEqual(screen.presented, 2)
     }
 
     func testViewControllerSignatureStillChecks() {

@@ -19,6 +19,7 @@ public class ChatbotSDK: UIViewController, UIWebViewDelegate, WKUIDelegate, WKNa
     let audioEngine = AVAudioEngine()
     let audioSession = AVAudioSession.sharedInstance()
     let synth = AVSpeechSynthesizer()
+    private var isOpeningChat = false
     
 //  Access token verification
     public func verifyToken(viewController: UIViewController, completion: @escaping (Bool) -> ()) {
@@ -94,6 +95,8 @@ public class ChatbotSDK: UIViewController, UIWebViewDelegate, WKUIDelegate, WKNa
         ]
 
         request.httpBody = parameters.percentEncoded()
+        // The chatbot waits for this check before it shows; on timeout it opens with the ID it has.
+        request.timeoutInterval = 10
 
         let task = URLSession.shared.dataTask(with: request) { data, response, error in
             guard let data = data,
@@ -161,8 +164,12 @@ public class ChatbotSDK: UIViewController, UIWebViewDelegate, WKUIDelegate, WKNa
 //  Display & configure webview while token verification is true
     public func dispWebView(viewController: UIViewController) {
 
+        // Ignore repeat calls while the chatbot is opening (LiveChat check running) or already shown.
+        guard !isOpeningChat, webViewController.presentingViewController == nil else { return }
+        isOpeningChat = true
         SessionStore.restore()
         verifyLiveChatSessionID { [self] in
+        defer { isOpeningChat = false }
         if Constants.isTokenVerify {
             let config = webViewConfiguration()
 
@@ -382,7 +389,7 @@ extension ChatbotSDK: WKScriptMessageHandler {
             webViewController.present(alertController, animated: true, completion: nil)
             
         } else if name == "textToVoice" {
-            let sentData = body as! Dictionary<String, String>
+            guard let sentData = body as? [String: String] else { return }
             if let message: String = sentData["message_to_be_spoken"], let language: String = sentData["selected_language"] {
                 textToVoice(text: message, lang: language)
             }
@@ -417,17 +424,17 @@ extension ChatbotSDK: WKScriptMessageHandler {
             SessionStore.saveUser()
         } else if name == "setChatbotSessionID" {
 
-            let sentData = body as! Dictionary<String, String>
+            guard let sentData = body as? [String: String] else { return }
             Constants.mobileChatbotSessionID = sentData["mobile_session_id"] ?? ""
             SessionStore.saveSession()
         } else if name == "setLiveChatSessionID" {
 
-            let sentData = body as! Dictionary<String, String>
+            guard let sentData = body as? [String: String] else { return }
             Constants.mobileLiveChatSessionID = sentData["livechat_session_id"] ?? ""
             SessionStore.saveLiveChat()
         } else if name == "setSelectedLanguage" {
             
-            let sentData = body as! Dictionary<String, String>
+            guard let sentData = body as? [String: String] else { return }
             Constants.chatbotSelectedLanguage = sentData["selected_language"] ?? ""
         }
     }
